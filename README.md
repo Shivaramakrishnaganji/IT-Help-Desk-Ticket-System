@@ -1,164 +1,113 @@
-# Mini Ticket Management System
-### Core Java | OOP Concepts | Interview Project
+# IT Help Desk Ticket System (Spring Boot REST API)
+
+A layered **Spring Boot 4 / Java 21 REST API** for an IT Help Desk Ticket System, refactored from the original 5-file console OOP application into a persistent, secured, MySQL-backed web service.
 
 ---
 
-## What Is This Project?
+## Architecture Overview
 
-A **console-based IT Help Desk system** where:
-- **Employees** log in and raise support tickets (laptop issues, software requests, etc.)
-- **Admins** log in, view all raised tickets, and resolve them
+```
+src/main/java/com/helpdesk/
+├── HelpDeskApplication.java          # Spring Boot entry point
+├── config/
+│   └── DataSeeder.java               # Seeds default Employee (E101) & Admin (A101)
+├── model/
+│   ├── User.java                     # Abstract @Entity (JOINED inheritance)
+│   ├── Employee.java                 # Extends User; raises and tracks tickets
+│   ├── Admin.java                    # Extends User; triages and resolves tickets
+│   ├── Ticket.java                   # Support ticket entity linked to Employee & Admin
+│   ├── Role.java                     # EMPLOYEE, ADMIN
+│   ├── TicketStatus.java             # OPEN -> IN_PROGRESS -> RESOLVED -> CLOSED
+│   └── TicketPriority.java           # LOW, MEDIUM, HIGH, CRITICAL
+├── repository/                       # Spring Data JPA repositories
+├── dto/                              # Java record Request/Response DTOs with Bean Validation
+├── mapper/                           # Entity-to-DTO mapper
+├── exception/                        # Domain exceptions + @RestControllerAdvice handler
+├── security/                         # Stateless JWT authentication + RBAC SecurityConfig
+├── service/                          # Transactional business logic & ownership checks
+└── controller/                       # REST controllers (/api/auth, /api/users, /api/tickets)
+```
 
-No database. No framework. Just **5 Java classes**, pure OOP.
+### OOP-to-JPA Migration Highlights
+- **Inheritance & Polymorphism (`User` -> `Employee`, `Admin`)**: `User` remains an `abstract` class mapped with `@Inheritance(strategy = InheritanceType.JOINED)` and `@DiscriminatorColumn(name = "user_type")`. `Employee` and `Admin` map to `employees` and `admins` tables joined on `users.id` and implement `getAccessScope()`.
+- **Entity Relationships (`Ticket`)**:
+  - `@ManyToOne` `raisedBy` -> `Employee` (`employees` / `users`)
+  - `@ManyToOne` `assignedTo` -> `Admin` (optional)
+  - `@ManyToOne` `resolvedBy` -> `Admin` (set when resolved)
+- **Stateless Security & RBAC**:
+  - Passwords hashed with **BCrypt** (`BCryptPasswordEncoder`).
+  - **JWT Bearer** authentication via `/api/auth/login`.
+  - Public `/api/auth/register` always creates an `EMPLOYEE` account; creating `ADMIN` accounts requires `ROLE_ADMIN`.
+  - Ownership checks enforce that employees can only view/edit/delete their own tickets (prevents IDOR).
+- **Global Exception Handling**:
+  - `@RestControllerAdvice` (`GlobalExceptionHandler`) returns structured `ApiErrorResponse` JSON for `400` validation/type errors, `401` auth failures, `403` access denied, `404` not found, `409` duplicate/state conflicts, and `500` unexpected errors.
 
 ---
 
-## 🏗️ Unified Architecture (Identical to Employee Management System)
+## API Endpoints
 
-To make it easy to understand, this project follows the **exact same 5-file architecture** as the Employee Management System.
+### Public Endpoints
+| Method | Endpoint | Description |
+|---|---|---|
+| `GET` | `/api/health` | Service health check |
+| `POST` | `/api/auth/login` | Authenticate with `userCode` + `password` and receive JWT |
+| `POST` | `/api/auth/register` | Register a new `Employee` account |
 
-```
-MiniTicketSystem/
-│
-├── Ticket.java       ← Data Class (POJO) - Just holds ticket data
-├── User.java         ← Abstract Parent Class - Holds common login fields (id, password)
-├── Employee.java     ← Role A (Full Access) - Extends User, raises tickets
-├── Admin.java        ← Role B (Limited Access) - Extends User, resolves tickets
-└── Main.java         ← Entry Point - Handles login and runs the program
-```
-
-### How the two projects mirror each other:
-| Component | Ticket System | Employee System | OOP Concept Used |
+### Authenticated User Endpoints
+| Method | Endpoint | Access | Description |
 |---|---|---|---|
-| **Data Class** | `Ticket.java` | `Employee.java` | Encapsulation |
-| **Abstract Parent** | `User.java` | `Person.java` | Abstraction |
-| **Role A (Full)** | `Employee.java` | `Admin.java` | Inheritance + Polymorphism |
-| **Role B (Limited)** | `Admin.java` | `Manager.java` | Inheritance + Polymorphism |
-| **Entry Point** | `Main.java` | `Main.java` | Polymorphism (Login method) |
+| `GET` | `/api/auth/me` | Any authenticated | Get current logged-in user profile |
+| `GET` | `/api/users` | `ADMIN` | List all users (paginated) |
+| `GET` | `/api/users/{id}` | `ADMIN` or self | Get user by ID |
+| `GET` | `/api/users/code/{userCode}` | `ADMIN` or self | Get user by user code |
+| `GET` | `/api/users/employees` | `ADMIN` | List employees (optional `?department=`) |
+| `POST` | `/api/users/employees` | `ADMIN` | Create an employee |
+| `GET` | `/api/users/admins` | `ADMIN` | List admins |
+| `POST` | `/api/users/admins` | `ADMIN` | Create an admin |
+| `PATCH` | `/api/users/{id}/status` | `ADMIN` | Activate or deactivate a user |
+
+### Ticket Endpoints
+| Method | Endpoint | Access | Description |
+|---|---|---|---|
+| `POST` | `/api/tickets` | `EMPLOYEE` | Raise a new ticket |
+| `GET` | `/api/tickets/my` | `EMPLOYEE` | List my tickets (optional `?status=`) |
+| `PUT` | `/api/tickets/{id}` | `EMPLOYEE` (owner, `OPEN` only) | Update ticket title, description, or priority |
+| `GET` | `/api/tickets` | `ADMIN` | Search/list all tickets (`?status=&priority=&raisedByCode=`) |
+| `GET` | `/api/tickets/summary` | `ADMIN` | Ticket counts grouped by status |
+| `GET` | `/api/tickets/{id}` | `ADMIN` or owning `EMPLOYEE` | Get ticket details |
+| `PATCH` | `/api/tickets/{id}/assign` | `ADMIN` | Assign ticket to an admin |
+| `PATCH` | `/api/tickets/{id}/resolve` | `ADMIN` | Resolve a ticket with optional resolution notes |
+| `PATCH` | `/api/tickets/{id}/status` | `ADMIN` | Transition ticket status (`OPEN` -> `IN_PROGRESS` -> `RESOLVED` -> `CLOSED`) |
+| `DELETE` | `/api/tickets/{id}` | `ADMIN` or owning `EMPLOYEE` (`OPEN` only) | Delete a ticket |
 
 ---
 
-## Class Diagram (How Classes Relate)
+## Default Seeded Credentials (Local Dev)
+On first startup (outside the `test` profile), `DataSeeder` seeds the original console accounts:
 
-```
-                    User   ← abstract class
-                   (abstract)
-                    │
-          ┌─────────┴──────────┐
-          │                    │
-      Employee              Admin
-    (extends User)        (extends User)
-          │                    │
-          │ creates             │ resolves
-          ▼                    ▼
-        Ticket ──────── stored in ArrayList<Ticket> in Main
-```
+| Role | User Code | Name | Password |
+|---|---|---|---|
+| `EMPLOYEE` | `E101` | Shiva | `1234` |
+| `ADMIN` | `A101` | Ramesh | `admin123` |
 
 ---
 
-## Program Flow (How It Runs)
+## Running Locally with MySQL
 
-```
-Program Starts → Main.java
-        │
-        ▼
-  ┌─── Main Menu Loop ───────────────────────┐
-  │                                          │
-  │   Choice 1: Employee Login               │
-  │       ↓                                  │
-  │   loginUser() checks ID + Password       │
-  │       ↓                                  │
-  │   Employee Menu:                         │
-  │     1 → Raise Ticket                     │
-  │     2 → View My Tickets                  │
-  │     3 → Logout                           │
-  │                                          │
-  │   Choice 2: Admin Login                  │
-  │       ↓                                  │
-  │   loginUser() checks ID + Password       │
-  │       ↓                                  │
-  │   Admin Menu:                            │
-  │     1 → View All Tickets                 │
-  │     2 → Resolve Ticket                   │
-  │     3 → Logout                           │
-  └──────────────────────────────────────────┘
-```
+1. Start MySQL (or use the included Docker Compose file):
+   ```bash
+   docker compose up -d
+   ```
+2. Configure environment variables if needed (`DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USERNAME`, `DB_PASSWORD`, `JWT_SECRET`). Defaults point to `jdbc:mysql://localhost:3306/helpdesk_db`.
+3. Run the application:
+   ```bash
+   ./mvnw spring-boot:run
+   ```
+   (On Windows PowerShell: `.\mvnw.cmd spring-boot:run`)
 
----
-
-## OOP Concepts — Where Each One Appears
-
-### 1. Encapsulation
-> **"Keep fields private. Use getters and setters to control access."**
-
-**Where:** `User.java` and `Ticket.java`
-- Fields like `private String password` are hidden.
-- They are only accessed through methods like `getPassword()`.
-
-### 2. Abstraction
-> **"Hide complexity. Show only what is necessary."**
-
-**Where:** `User.java`
-- `User` is an `abstract class` — meaning we cannot do `new User()`.
-- It has an abstract method `public abstract void showMenu();` which forces `Employee` and `Admin` to create their own menus.
-
-### 3. Inheritance
-> **"Child class gets everything from the parent — for free."**
-
-**Where:** `Employee.java` and `Admin.java`
-- Both `extend User`. They automatically get `id`, `name`, `password` and `logout()` without rewriting them.
-- They use `super(id, name, password)` in their constructors to pass data to the parent.
-
-### 4. Polymorphism
-> **"Same variable type, different actual object. Same method call, different behaviour."**
-
-**Where:** `Main.java`
-- We declare: `User emp = new Employee(...)` and `User adm = new Admin(...)`.
-- We have one method: `loginUser(User u)`. It accepts both `Employee` and `Admin` because they are both a `User`.
-- When we call `emp.showMenu()`, it shows the Employee menu. When we call `adm.showMenu()`, it shows the Admin menu. Java decides at runtime.
-
----
-
-## Exception Handling — Detailed Explanation
-
-### Where: `Admin.java` → `resolveTicket()`
-
-When an Admin wants to resolve a ticket, they must enter a Ticket ID (which is a number). What if they type letters like `"abc"`? 
-
-**Without Exception Handling:** The program crashes instantly with a `NumberFormatException` and the Admin loses their session.
-
-**With Exception Handling (Our Code):** We use a `try-catch` block.
-
-```java
-try {
-    int id = Integer.parseInt(scanner.nextLine().trim());
-    // ... logic to resolve ticket ...
-} catch (NumberFormatException e) {
-    System.out.println("  [!] Invalid input. Please enter a numeric Ticket ID.");
-}
-```
-If the user types `"abc"`, the program catches the error, prints a polite message, and **continues running** safely.
-
----
-
-## Sample Login Credentials
-
-| Role     | ID   | Name   | Password  |
-|----------|------|--------|-----------|
-| Employee | E101 | Shiva  | 1234      |
-| Admin    | A101 | Ramesh | admin123  |
-
----
-
-## How to Compile and Run
-
+## Running Tests
+Tests run against an in-memory H2 database configured in **MySQL compatibility mode** (`application-test.properties`):
 ```bash
-# Step 1: Go to the project folder
-cd "c:\Users\shiva\Documents\EDIKO\Java Project\MiniTicketSystem"
-
-# Step 2: Compile all files
-javac *.java
-
-# Step 3: Run the program
-java Main
+./mvnw test
 ```
+(On Windows PowerShell: `.\mvnw.cmd test`)
