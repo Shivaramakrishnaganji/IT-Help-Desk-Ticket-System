@@ -111,3 +111,34 @@ Tests run against an in-memory H2 database configured in **MySQL compatibility m
 ./mvnw test
 ```
 (On Windows PowerShell: `.\mvnw.cmd test`)
+
+---
+
+## Simple React Frontend (`frontend/`)
+
+A lightweight React + Vite frontend lives under `frontend/`:
+
+```
+frontend/
+├── index.html
+├── package.json
+├── vite.config.js               # Proxies /api requests to http://localhost:8080
+└── src/
+    ├── App.jsx                  # Auth session restore + role-based routing
+    ├── App.css
+    ├── main.jsx
+    ├── api/client.js            # Fetch wrapper with JWT Bearer token handling
+    └── components/
+        ├── LoginPage.jsx        # Login & Employee registration
+        ├── EmployeeDashboard.jsx# Raise ticket, filter & delete OPEN tickets
+        └── AdminDashboard.jsx   # Ticket summary, status filter & resolve actions
+```
+
+### Running the Frontend
+Start the Spring Boot backend on port `8080`, then run:
+```bash
+cd frontend
+npm install
+npm run dev
+```
+Open `http://localhost:5173`.

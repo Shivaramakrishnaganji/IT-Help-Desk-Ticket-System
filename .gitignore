@@ -35,3 +35,7 @@ build/
 ### Compiled & Local Env ###
 *.class
 .env
+
+### Frontend ###
+frontend/node_modules/
+frontend/dist/
